@@ -322,6 +322,7 @@ async def reply(body: ReplyBody):
         trigger=trigger,
         customer=customer,
         turn_number=body.turn_number,
+        from_role=body.from_role,
     )
 
     # Record bot's response if it sends

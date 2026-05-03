@@ -505,13 +505,23 @@ Return ONLY the JSON object. No markdown fences. No text outside the JSON.
         return result
 
     def _fallback(self, merchant: Dict, trigger: Dict, error: str) -> Dict:
-        """Safe fallback message when LLM fails."""
+        """Safe fallback message when LLM fails, but still trying to include specific facts."""
         identity = merchant.get("identity", {})
         name = identity.get("owner_first_name", identity.get("name", "there"))
-        kind = trigger.get("kind", "update")
+        kind = trigger.get("kind", "update").replace("_", " ")
+        
+        # Try to extract one specific fact from payload
+        payload = trigger.get("payload", {})
+        fact = ""
+        if isinstance(payload, dict):
+            # Just grab the first string/number value we can find to be "specific"
+            for k, v in payload.items():
+                if isinstance(v, (str, int, float)):
+                    fact = f" ({k}: {v})"
+                    break
 
         return {
-            "body": f"Hi {name}, I have an update regarding your business that I think you'll find useful. Reply YES to hear more.",
+            "body": f"Hi {name}, I have an urgent {kind} update regarding your business{fact}. Reply YES to hear more.",
             "cta": "binary_yes_no",
             "send_as": "vera",
             "template_name": "vera_fallback_v1",

@@ -54,10 +54,15 @@ class LLMClient:
             "contents": [{"parts": [{"text": full_prompt}]}],
             "generationConfig": {"temperature": 0, "maxOutputTokens": max_tokens},
         }
-        resp = self._http.post(url, json=body)
-        resp.raise_for_status()
-        data = resp.json()
-        return data["candidates"][0]["content"]["parts"][0]["text"]
+        for attempt in range(3):
+            resp = self._http.post(url, json=body)
+            if resp.status_code == 429 and attempt < 2:
+                import time
+                time.sleep(2)
+                continue
+            resp.raise_for_status()
+            data = resp.json()
+            return data["candidates"][0]["content"]["parts"][0]["text"]
 
     # ── OpenAI ────────────────────────────────────────────────────────────
     def _openai(self, prompt: str, system: Optional[str], max_tokens: int) -> str:

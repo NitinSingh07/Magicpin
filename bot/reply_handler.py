@@ -59,6 +59,9 @@ HOSTILE_PATTERNS = [
     "band karo",
     "mat bhejo",
     "bakwas",
+    "stop",
+    "cancel",
+    "opt out",
 ]
 
 # ── Intent commitment signals ────────────────────────────────────────────────
@@ -128,6 +131,7 @@ class ReplyHandler:
         trigger: Optional[Dict] = None,
         customer: Optional[Dict] = None,
         turn_number: int = 2,
+        from_role: str = "merchant",
     ) -> Dict[str, Any]:
         """
         Process a merchant/customer reply and return the next action.
@@ -157,7 +161,7 @@ class ReplyHandler:
             return self._handle_intent_commit(message, conversation_history, merchant, category, trigger)
 
         # ── LLM-powered reply for everything else ──
-        return self._llm_reply(message, conversation_history, merchant, category, trigger, customer, turn_number)
+        return self._llm_reply(message, conversation_history, merchant, category, trigger, customer, turn_number, from_role)
 
     def _is_auto_reply(self, msg: str) -> bool:
         """Detect WhatsApp Business auto-replies."""
@@ -165,6 +169,9 @@ class ReplyHandler:
 
     def _is_hostile(self, msg: str) -> bool:
         """Detect hostile or opt-out messages."""
+        exact_matches = ["stop", "cancel", "unsubscribe", "opt out", "stop messaging me"]
+        if msg in exact_matches:
+            return True
         return any(pattern in msg for pattern in HOSTILE_PATTERNS)
 
     def _is_intent_commit(self, msg: str) -> bool:
@@ -243,6 +250,7 @@ Return ONLY JSON: {{"action": "send", "body": "...", "cta": "none", "rationale":
         trigger: Optional[Dict],
         customer: Optional[Dict],
         turn_number: int,
+        from_role: str,
     ) -> Dict[str, Any]:
         """Use LLM for nuanced reply composition."""
         identity = (merchant or {}).get("identity", {})
@@ -255,7 +263,31 @@ Return ONLY JSON: {{"action": "send", "body": "...", "cta": "none", "rationale":
             conv_lines.append(f"[{role}]: {msg}")
         conv_lines.append(f"[merchant]: {message}")
 
-        prompt = f"""CONVERSATION SO FAR:
+        if from_role == "customer":
+            c_name = customer.get('identity', {}).get('name', 'Customer') if customer else 'Customer'
+            prompt = f"""CONVERSATION SO FAR:
+{chr(10).join(conv_lines)}
+
+BUSINESS CONTEXT (Act as the Business talking to the Customer):
+Business Name: {identity.get('name', '?')}
+Owner: {identity.get('owner_first_name', '?')}
+Category: {(category or {}).get('slug', '?')}
+Active offers: {[o.get('title') for o in (merchant or {}).get('offers', []) if o.get('status') == 'active']}
+
+CUSTOMER CONTEXT:
+Name: {c_name}
+Turn number: {turn_number}
+
+The customer's latest message: "{message}"
+
+Compose your reply AS THE BUSINESS addressing the customer. Be concise, specific, and helpful.
+Answer their questions from the context provided.
+CRITICAL: Do not address the merchant. You ARE the merchant (or acting on their behalf).
+
+Return ONLY JSON: {{"action": "send|wait|end", "body": "...", "cta": "...", "rationale": "..."}}
+"""
+        else:
+            prompt = f"""CONVERSATION SO FAR:
 {chr(10).join(conv_lines)}
 
 MERCHANT CONTEXT:
